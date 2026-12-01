@@ -1,0 +1,7 @@
+calls entry decode
+calls entry send
+calls decode reserve
+calls reserve decode
+effect reserve alloc
+effect send io
+effect send suspend
