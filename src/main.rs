@@ -1,7 +1,7 @@
+mod input;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    env,
-    io::{self, Read},
+    io,
     process::ExitCode,
 };
 
@@ -73,14 +73,14 @@ fn explain<'a>(
 }
 
 fn run() -> Result<(), String> {
-    let args: Vec<_> = env::args().skip(1).collect();
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().map_err(|_| "arguments must be UTF-8"))
+        .collect::<Result<Vec<_>, _>>()?;
     let [root] = args.as_slice() else {
         return Err("usage: atto-effect-analyzer ENTRY".into());
     };
-    let mut input = String::new();
-    io::stdin()
-        .read_to_string(&mut input)
-        .map_err(|e| e.to_string())?;
+    let input = input::text(io::stdin().lock(), 1024 * 1024).map_err(|e| e.to_string())?;
     let functions = parse(&input)?;
     if !functions.contains_key(root.as_str()) {
         return Err(format!("unknown entry {root}"));
