@@ -27,3 +27,7 @@ Run the Rust tests with `cargo test --locked`.
 ## Future work
 
 The tool reasons over supplied call facts. Compiler fact extraction and source-level effect inference are future work.
+
+## Input limits
+
+Standard input is limited to 1 MiB.
