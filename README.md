@@ -31,3 +31,20 @@ The tool reasons over supplied call facts. Compiler fact extraction and source-l
 ## Input limits
 
 Standard input is limited to 1 MiB.
+
+## Closed-graph effect-bound checking (candidate v1)
+
+```sh
+cargo run --locked -- --check entry <<'FACTS'
+fn entry
+fn worker
+allow entry io
+allow worker io
+calls entry worker
+effect worker io
+FACTS
+```
+
+The check validates the **whole supplied graph** (including disconnected functions); ENTRY must exist. Each function must have exactly one explicit declaration and one upper bound, where an empty `allow NAME` means an empty effect row. Every call endpoint and effect fact must refer to a declared function. Direct effects propagate by the least fixed point over reverse call edges, including recursive components. The four existing effect labels are unchanged. A failed bound prints a shortest witness and exits 2 without partial stdout.
+
+This is an executable fact-level admission tool, not an Atto source checker. It assumes the compiler supplies a complete, closed graph; omitted indirect calls or implicit effects cannot be detected from these facts. Unknown targets, unresolved dispatch, latent effects, effect polymorphism and typed failure effects require a later compiler-owned schema and trusted summaries. An allowed effect does **not** grant runtime authority. No guest/compiler parity or language syntax is implied. Align with atto-spec chapter 23; preserve the existing explanation mode.
