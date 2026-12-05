@@ -72,15 +72,117 @@ fn explain<'a>(
     found
 }
 
+
+const EFFECTS: [&str; 4] = ["alloc", "suspend", "io", "mutate"];
+
+/// Check a closed, explicitly declared fact graph. Bounds are upper bounds,
+/// not runtime capabilities. Unknown targets are not assumed pure.
+fn check_bounds(input: &str, root: &str) -> Result<(), String> {
+    let mut declared = BTreeSet::new();
+    let mut bounds: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut facts = String::new();
+    let mut references = BTreeSet::new();
+    for (index, line) in input.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<_> = line.split_ascii_whitespace().collect();
+        match parts.as_slice() {
+            ["fn", name] => {
+                if !declared.insert(*name) {
+                    return Err(format!("line {}: duplicate function {name}", index + 1));
+                }
+            }
+            ["calls", caller, callee] => {
+                references.extend([*caller, *callee]);
+            }
+            ["effect", name, _] => {
+                references.insert(*name);
+            }
+            ["allow", name, effects @ ..] => {
+                let mut row = BTreeSet::new();
+                for &effect in effects {
+                    if !EFFECTS.contains(&effect) || !row.insert(effect) {
+                        return Err(format!("line {}: invalid or duplicate bound effect {effect}", index + 1));
+                    }
+                }
+                if bounds.insert(*name, row).is_some() {
+                    return Err(format!("line {}: duplicate bound for {name}", index + 1));
+                }
+                references.insert(*name);
+                continue;
+            }
+            _ => return Err(format!("line {}: invalid closed graph fact", index + 1)),
+        }
+        facts.push_str(line);
+        facts.push('\n');
+    }
+    if let Some(name) = references.difference(&declared).next() {
+        return Err(format!("unknown function {name} in closed graph"));
+    }
+    if !declared.contains(root) {
+        return Err(format!("unknown entry {root}"));
+    }
+    for name in &declared {
+        if !bounds.contains_key(name) {
+            return Err(format!("missing effect bound for {name}"));
+        }
+    }
+
+    let functions = parse(&facts)?;
+    let mut callers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (&name, function) in &functions {
+        for &callee in &function.calls {
+            callers.entry(callee).or_default().push(name);
+        }
+    }
+    // Least fixed point for each supported effect via reverse reachability.
+    // Each function is visited at most once per effect, including recursive SCCs.
+    for effect in EFFECTS {
+        let mut reached = BTreeSet::new();
+        let mut pending = VecDeque::new();
+        for (&name, function) in &functions {
+            if function.effects.contains(effect) && reached.insert(name) {
+                pending.push_back(name);
+            }
+        }
+        while let Some(name) = pending.pop_front() {
+            if !bounds[name].contains(effect) {
+                let witness = explain(&functions, name);
+                return Err(format!(
+                    "effect bound exceeded for {name}: {effect}: {}",
+                    witness[effect].join(" -> ")
+                ));
+            }
+            if let Some(previous) = callers.get(name) {
+                for &caller in previous {
+                    if reached.insert(caller) {
+                        pending.push_back(caller);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args = std::env::args_os()
         .skip(1)
         .map(|arg| arg.into_string().map_err(|_| "arguments must be UTF-8"))
         .collect::<Result<Vec<_>, _>>()?;
-    let [root] = args.as_slice() else {
-        return Err("usage: atto-effect-analyzer ENTRY".into());
+    let (root, strict) = match args.as_slice() {
+        [root] => (root, false),
+        [flag, root] if flag == "--check" => (root, true),
+        _ => return Err("usage: atto-effect-analyzer [--check] ENTRY".into()),
     };
     let input = input::text(io::stdin().lock(), 1024 * 1024).map_err(|e| e.to_string())?;
+    if strict {
+        check_bounds(&input, root)?;
+        println!("closed graph effect bounds satisfied");
+        return Ok(());
+    }
     let functions = parse(&input)?;
     if !functions.contains_key(root.as_str()) {
         return Err(format!("unknown entry {root}"));
