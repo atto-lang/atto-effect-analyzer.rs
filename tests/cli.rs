@@ -63,3 +63,53 @@ fn rejects_oversized_standard_input_before_parsing() {
         "input exceeds 1048576 bytes",
     );
 }
+
+#[test]
+fn closed_graph_accepts_recursive_upper_bounds_and_pure_cycle() {
+    check(
+        &["--check", "entry"],
+        "fn entry\nfn cycle\nfn pure\nallow entry io suspend\nallow cycle io\nallow pure\ncalls entry cycle\ncalls cycle entry\neffect cycle io\ncalls pure pure\n",
+        0,
+        "closed graph effect bounds satisfied\n",
+    );
+}
+
+#[test]
+fn closed_graph_rejects_transitive_effect_with_witness() {
+    check(
+        &["--check", "entry"],
+        "fn entry\nfn worker\nfn leaf\nallow entry\nallow worker io\nallow leaf io\ncalls entry worker\ncalls worker leaf\ncalls worker entry\neffect leaf io\n",
+        2,
+        "effect bound exceeded for entry: io: entry -> worker -> leaf",
+    );
+}
+
+#[test]
+fn closed_graph_rejects_unknown_callee_and_missing_bounds() {
+    check(
+        &["--check", "entry"],
+        "fn entry\nallow entry\ncalls entry external\n",
+        2,
+        "unknown function external",
+    );
+    check(
+        &["--check", "entry"],
+        "fn entry\nfn other\nallow entry\n",
+        2,
+        "missing effect bound for other",
+    );
+}
+
+#[test]
+fn closed_graph_rejects_invalid_duplicate_and_unreachable_facts() {
+    for (facts, diagnostic) in [
+        ("fn entry\nfn entry\nallow entry\n", "duplicate function"),
+        ("fn entry\nallow entry\nallow entry\n", "duplicate bound"),
+        ("fn entry\nallow entry io io\n", "invalid or duplicate bound effect"),
+        ("fn entry\nallow entry network\n", "invalid or duplicate bound effect"),
+        ("fn entry\nallow entry\neffect entry unknown\n", "expected fn NAME"),
+        ("fn entry\nallow entry\nfn unused\nallow unused\neffect unused alloc\n", "effect bound exceeded for unused: alloc"),
+    ] {
+        check(&["--check", "entry"], facts, 2, diagnostic);
+    }
+}
