@@ -105,10 +105,22 @@ fn closed_graph_rejects_invalid_duplicate_and_unreachable_facts() {
     for (facts, diagnostic) in [
         ("fn entry\nfn entry\nallow entry\n", "duplicate function"),
         ("fn entry\nallow entry\nallow entry\n", "duplicate bound"),
-        ("fn entry\nallow entry io io\n", "invalid or duplicate bound effect"),
-        ("fn entry\nallow entry network\n", "invalid or duplicate bound effect"),
-        ("fn entry\nallow entry\neffect entry unknown\n", "expected fn NAME"),
-        ("fn entry\nallow entry\nfn unused\nallow unused\neffect unused alloc\n", "effect bound exceeded for unused: alloc"),
+        (
+            "fn entry\nallow entry io io\n",
+            "invalid or duplicate bound effect",
+        ),
+        (
+            "fn entry\nallow entry network\n",
+            "invalid or duplicate bound effect",
+        ),
+        (
+            "fn entry\nallow entry\neffect entry unknown\n",
+            "expected fn NAME",
+        ),
+        (
+            "fn entry\nallow entry\nfn unused\nallow unused\neffect unused alloc\n",
+            "effect bound exceeded for unused: alloc",
+        ),
     ] {
         check(&["--check", "entry"], facts, 2, diagnostic);
     }
