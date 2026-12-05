@@ -72,7 +72,6 @@ fn explain<'a>(
     found
 }
 
-
 const EFFECTS: [&str; 4] = ["alloc", "suspend", "io", "mutate"];
 
 /// Check a closed, explicitly declared fact graph. Bounds are upper bounds,
@@ -104,7 +103,10 @@ fn check_bounds(input: &str, root: &str) -> Result<(), String> {
                 let mut row = BTreeSet::new();
                 for &effect in effects {
                     if !EFFECTS.contains(&effect) || !row.insert(effect) {
-                        return Err(format!("line {}: invalid or duplicate bound effect {effect}", index + 1));
+                        return Err(format!(
+                            "line {}: invalid or duplicate bound effect {effect}",
+                            index + 1
+                        ));
                     }
                 }
                 if bounds.insert(*name, row).is_some() {
@@ -225,5 +227,59 @@ mod tests {
     #[test]
     fn rejects_unsupported_effect_names() {
         assert!(parse("effect a wat").is_err());
+    }
+
+    #[test]
+    fn exhaustive_three_function_graphs_match_forward_closure() {
+        let names = ["a", "b", "c"];
+        for edges in 0u16..512 {
+            // Independent Floyd-Warshall closure (including zero-length paths).
+            let mut reach = [[false; 3]; 3];
+            let mut calls = String::new();
+            for (i, caller) in names.iter().enumerate() {
+                for (j, callee) in names.iter().enumerate() {
+                    let edge = edges & (1 << (3 * i + j)) != 0;
+                    reach[i][j] = i == j || edge;
+                    if edge {
+                        calls.push_str(&format!("calls {caller} {callee}\n"));
+                    }
+                }
+            }
+            for k in 0..3 {
+                let via = reach[k];
+                for row in &mut reach {
+                    if row[k] {
+                        for (cell, step) in row.iter_mut().zip(via) {
+                            *cell |= step;
+                        }
+                    }
+                }
+            }
+            for seeds in 0u8..8 {
+                let mut inferred = 0u8;
+                let mut facts = calls.clone();
+                for (i, name) in names.iter().enumerate() {
+                    facts.push_str(&format!("fn {name}\n"));
+                    if seeds & (1 << i) != 0 {
+                        facts.push_str(&format!("effect {name} io\n"));
+                    }
+                    if (0..3).any(|j| reach[i][j] && seeds & (1 << j) != 0) {
+                        inferred |= 1 << i;
+                    }
+                }
+                for allowed in 0u8..8 {
+                    let mut input = facts.clone();
+                    for (i, name) in names.iter().enumerate() {
+                        let row = if allowed & (1 << i) != 0 { " io" } else { "" };
+                        input.push_str(&format!("allow {name}{row}\n"));
+                    }
+                    assert_eq!(
+                        check_bounds(&input, "a").is_ok(),
+                        inferred & !allowed == 0,
+                        "edges={edges}, seeds={seeds}, allowed={allowed}"
+                    );
+                }
+            }
+        }
     }
 }
