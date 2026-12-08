@@ -336,3 +336,61 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod multi_effect_regressions {
+    use super::*;
+
+    #[test]
+    fn exhaustive_two_effect_rows_on_three_functions() {
+        let names = ["a", "b", "c"];
+        for edges in 0u16..512 {
+            let mut reach = [[false; 3]; 3];
+            let mut facts = String::from("fn a\nfn b\nfn c\n");
+            for (i, caller) in names.iter().enumerate() {
+                for (j, callee) in names.iter().enumerate() {
+                    let edge = edges & (1 << (i * 3 + j)) != 0;
+                    reach[i][j] = i == j || edge;
+                    if edge {
+                        facts.push_str(&format!("calls {caller} {callee}\n"));
+                    }
+                }
+            }
+            for k in 0..3 {
+                let via = reach[k];
+                for row in &mut reach {
+                    if row[k] {
+                        for (cell, step) in row.iter_mut().zip(via) {
+                            *cell |= step;
+                        }
+                    }
+                }
+            }
+            for seeds in 0u8..64 {
+                let mut input = facts.clone();
+                let mut expected = BTreeMap::new();
+                for (i, name) in names.iter().enumerate() {
+                    input.push_str(&format!("allow {name} io suspend\n"));
+                    let mut row = BTreeSet::new();
+                    for (bit, effect) in ["io", "suspend"].into_iter().enumerate() {
+                        if seeds & (1 << (2 * i + bit)) != 0 {
+                            input.push_str(&format!("effect {name} {effect}\n"));
+                        }
+                        if (0..3).any(|j| reach[i][j] && seeds & (1 << (2 * j + bit)) != 0) {
+                            row.insert(effect);
+                        }
+                    }
+                    expected.insert((*name).to_owned(), row);
+                }
+                assert_eq!(check_bounds(&input, "a").unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn disconnected_suspension_is_not_hidden_by_admitted_io() {
+        let input = "fn a\nfn b\nallow a io\nallow b io\neffect a io\neffect b suspend";
+        let error = check_bounds(input, "a").unwrap_err();
+        assert!(error.contains("b: suspend"));
+    }
+}
