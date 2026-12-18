@@ -125,3 +125,44 @@ fn closed_graph_rejects_invalid_duplicate_and_unreachable_facts() {
         check(&["--check", "entry"], facts, 2, diagnostic);
     }
 }
+
+#[test]
+fn inference_cli_rows_are_minimal_and_order_independent() {
+    let rows = [
+        "fn z",
+        "fn a",
+        "fn m",
+        "allow z io mutate suspend",
+        "allow a io mutate",
+        "allow m alloc",
+        "calls a z",
+        "calls z a",
+        "effect z io",
+        "effect a mutate",
+    ];
+    let forward = rows.join("\n");
+    let reverse = rows.iter().rev().copied().collect::<Vec<_>>().join("\n");
+    let expected = "inferred a io mutate\ninferred m\ninferred z io mutate\n";
+    check(&["--infer", "a"], &forward, 0, expected);
+    check(&["--infer", "z"], &reverse, 0, expected);
+}
+
+#[test]
+fn inference_cli_never_publishes_rows_on_failed_admission() {
+    for (facts, diagnostic) in [
+        (
+            "fn a\nallow a\nfn z\nallow z\neffect z io\n",
+            "effect bound exceeded for z: io",
+        ),
+        (
+            "fn a\nallow a\ncalls a unknown\n",
+            "unknown function unknown",
+        ),
+        (
+            "fn a\nallow a\nfn z\n",
+            "missing effect bound for z",
+        ),
+    ] {
+        check(&["--infer", "a"], facts, 2, diagnostic);
+    }
+}

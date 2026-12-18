@@ -49,6 +49,59 @@ The check validates the **whole supplied graph** (including disconnected functio
 
 This is an executable fact-level admission tool, not an Atto source checker. It assumes the compiler supplies a complete, closed graph; omitted indirect calls or implicit effects cannot be detected from these facts. Unknown targets, unresolved dispatch, latent effects, effect polymorphism and typed failure effects require a later compiler-owned schema and trusted summaries. An allowed effect does **not** grant runtime authority. No guest/compiler parity or language syntax is implied. Align with atto-spec chapter 23; preserve the existing explanation mode.
 
+## Inferred rows for a closed graph (candidate v1)
+
+`--infer ENTRY` takes the same closed-graph input as `--check ENTRY` and performs the same whole-graph admission. On success it prints one `inferred NAME [EFFECT ...]` record per declared function, sorted by function and effect name. Empty rows are explicit. These are the **least inferred rows**, not copies of the declared upper bounds; disconnected functions are included. For example:
+
+```sh
+cargo run --locked -- --infer entry <<'FACTS'
+fn entry
+fn worker
+fn pure
+allow entry io alloc
+allow worker io
+allow pure
+calls entry worker
+calls worker entry
+effect worker io
+FACTS
+```
+
+```text
+inferred entry io
+inferred pure
+inferred worker io
+```
+
+No rows are emitted if any declaration, effect, call endpoint or upper bound fails admission. The output is a deterministic fact-level result for a supplied closed graph, not a trusted proof receipt, capability grant, source-derived inventory, or compiler parity claim. An independent compiler adapter must establish graph completeness and account for latent, indirect and compiler-inserted effects before relying on it. Existing `--check` and explanation outputs remain unchanged.
+
+## Repository-specific AI execution handoff (proposed)
+
+### Scope and ownership
+
+Own fact-level closed call-graph inference and witnesses; the compiler owns completeness of effect extraction and runtime authority is separate.
+
+### Architecture and integration
+
+Proposed fact, inference, witness and receipt modules; coordinate atto-spec chapter 23, atto-static-analysis.rs and compiler-native typed facts. Proposed paths are not assertions about the current tree. Inspect existing source and reuse existing code before introducing new modules.
+
+### Phased delivery
+
+- [ ] Preserve current explain/check behavior and candidate infer mode.
+- [ ] Pin closed graph and versioned effect schema.
+- [ ] Qualify least fixed-point rows with independent reachability oracle.
+- [ ] Extend only through canonical rules for indirect/latent/typed effects.
+- [ ] Compare real compiler exports and negative guest/source cases.
+
+### Acceptance and verification
+
+All declared functions, including disconnected nodes, must be checked; reject unknown calls and underdeclared effects. Compare least rows not just admission; detect mutants ignoring transitive propagation or disconnected violations. Bounds are not authority.
+
+Run applicable locked Rust tests, formatting and strict lint checks; record actual commands, toolchain, exact head/tree, test counts, negative controls and results. Record compiler parity separately for Java, Rust, LLVM, .NET, Cranelift, Wasm, JS, Forge and Wasmtime when applicable. Use [atto-spec](https://github.com/atto-lang/atto-spec), [compiler parity](https://github.com/atto-lang/atto-compilers-parity-testing) and [platform conformance](https://github.com/atto-lang/atto-platform-conformance). Host tests, bounded models, solver proofs and compiled guest tests are different evidence classes. UNKNOWN and zero-step CI are not PASS.
+
+### AI agent instructions
+
+Read [organization AGENTS.md](https://github.com/atto-lang/.github/blob/main/AGENTS.md) and local instructions; inspect current main and competing/legacy PRs. Stack dependent work, resolve conflicts semantically, and requalify changed trees. Use scoped draft PRs with evidence and explicit blockers. Alternate private CI requires independently authorized exact source/destination transfer and verified tree identity, never cross-org credentials. Do not bypass review or branch protections. Update this plan with exact evidence and next smallest independently testable slice.
 
 <!-- atto-cli-bootstrap:begin -->
 
